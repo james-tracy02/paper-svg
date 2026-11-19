@@ -15,19 +15,23 @@ export type SpritePlacement = {
 
 type SpriteContent = Pick<CustomSprite, "id" | "elements" | "colors" | "strokeColors" | "image">;
 
-// Scales/rotates about the sprite's center, then shifts by the offsets.
+/** Id of an SVG element that marks the sprite's origin (its center is used); it isn't drawn. */
+export const SPRITE_ORIGIN_ID = "origin";
+
+// Scales/rotates about the sprite's pivot (its center unless the SVG marks an origin), then shifts by the offsets.
 const placeSprite = (content: SpriteContent, metrics: SpriteMetrics, placement?: SpritePlacement): CustomSprite => {
+  const origin = metrics.pivot ?? metrics.center;
   const offsetX = placement?.offsetX ?? 0;
   const offsetY = placement?.offsetY ?? 0;
   const scale = { x: placement?.scale ?? 1, y: placement?.scale ?? 1 };
   const rotate = placement?.rotate ?? 0;
   const linear = new DOMMatrix(getSpriteTransform({ translate: { x: 0, y: 0 }, scale, rotate }));
-  const center = linear.transformPoint(new DOMPoint(metrics.center.x, metrics.center.y));
+  const pivot = linear.transformPoint(new DOMPoint(origin.x, origin.y));
   return {
     ...content,
     translate: {
-      x: offsetX - center.x,
-      y: center.y + offsetY,
+      x: offsetX - pivot.x,
+      y: pivot.y + offsetY,
     },
     scale,
     rotate,
@@ -41,12 +45,13 @@ const placeSprite = (content: SpriteContent, metrics: SpriteMetrics, placement?:
       height: metrics.size.height,
     },
     origin: metrics.center,
+    ...(metrics.pivot ? { pivot: metrics.pivot } : {}),
   };
 };
 
 export const makeSprite = (id: string, svg: string, placement?: SpritePlacement): CustomSprite => {
-  const { elements, colors, strokeColors, viewBox } = getElements(svg);
-  return placeSprite({ id, elements, colors, strokeColors }, getPathsMetrics(elements, viewBox), placement);
+  const { elements, colors, strokeColors, viewBox, originMarker } = getElements(svg);
+  return placeSprite({ id, elements, colors, strokeColors }, getPathsMetrics(elements, viewBox, originMarker), placement);
 };
 
 export const makeImageSprite = (
@@ -62,8 +67,11 @@ export const makeImageSprite = (
 };
 
 /** Re-applies placement to an already-built sprite. */
-export const withPlacement = (sprite: CustomSprite, placement?: SpritePlacement): CustomSprite =>
-  placeSprite(sprite, { center: sprite.origin ?? { x: 0, y: 0 }, size: sprite.size ?? { width: 0, height: 0 } }, placement);
+export const withPlacement = (sprite: CustomSprite, placement?: SpritePlacement): CustomSprite => {
+  const center = sprite.origin ?? { x: 0, y: 0 };
+  const size = sprite.size ?? { width: 0, height: 0 };
+  return placeSprite(sprite, { center, size, pivot: sprite.pivot }, placement);
+};
 
 const readDataUrl = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -93,9 +101,12 @@ export const unregisterCustomSprite = (id: string) => {
   sprites.delete(id);
 };
 
+/** The SVG's origin element, detached, with the transforms of the groups it sat in. */
+type OriginMarker = { element: Element; transform?: string };
+
 const getElements = (
   svgText: string | undefined,
-): { colors: number; elements: CustomElement[]; strokeColors: number; viewBox?: string } => {
+): { colors: number; elements: CustomElement[]; strokeColors: number; viewBox?: string; originMarker?: OriginMarker } => {
   if (!svgText) {
     return { colors: 0, elements: [], strokeColors: 0 };
   }
@@ -151,6 +162,15 @@ const getElements = (
   };
 
   const roundPathData = (pathData: string) => svgpath(pathData).round(4).toString();
+
+  // Take the origin marker out before gathering paths so it isn't drawn or counted in the bounds.
+  let originMarker: OriginMarker | undefined;
+  const originElem = doc.querySelector(`[id="${SPRITE_ORIGIN_ID}"]`);
+  if (originElem && originElem !== doc.documentElement) {
+    const transform = gatherGroupTransforms(originElem).join(" ") || undefined;
+    originElem.remove();
+    originMarker = { element: originElem, transform };
+  }
 
   const paths = doc.querySelectorAll("path");
   paths.forEach((pathElem, index) => {
@@ -247,6 +267,7 @@ const getElements = (
     elements: elements,
     strokeColors: strokeColorMap.size,
     viewBox,
+    originMarker,
   };
 };
 
@@ -287,11 +308,14 @@ function getTransformedBBox(el: SVGGraphicsElement) {
 }
 
 type SpriteMetrics = {
+  /** Center of the drawn bounds. */
   center: { x: number; y: number };
   size: { width: number; height: number };
+  /** The point the sprite is placed, scaled and rotated about; the bounds' center when unset. */
+  pivot?: { x: number; y: number };
 };
 
-function getPathsMetrics(paths: CustomElement[], viewBox?: string): SpriteMetrics {
+function getPathsMetrics(paths: CustomElement[], viewBox?: string, originMarker?: OriginMarker): SpriteMetrics {
   const svgNS = "http://www.w3.org/2000/svg";
   const tempSvg = document.createElementNS(svgNS, "svg");
   let viewBoxApplied = false;
@@ -337,6 +361,20 @@ function getPathsMetrics(paths: CustomElement[], viewBox?: string): SpriteMetric
     maxY = Math.max(maxY, tb.y + tb.height);
   }
 
+  let pivot: SpriteMetrics["pivot"];
+  if (originMarker) {
+    // Measured like the paths (same temp svg and CTM), so it lands in the same space.
+    const group = document.createElementNS(svgNS, "g");
+    if (originMarker.transform) group.setAttribute("transform", originMarker.transform);
+    const marker = document.importNode(originMarker.element, true) as Element;
+    marker.removeAttribute("display");
+    (marker as SVGElement).style?.removeProperty("display");
+    group.appendChild(marker);
+    tempSvg.appendChild(group);
+    const ob = getTransformedBBox(group);
+    pivot = { x: roundTo(ob.x + ob.width / 2, 4), y: roundTo(ob.y + ob.height / 2, 4) };
+  }
+
   tempSvg.remove();
 
   const cx = roundTo((minX + maxX) / 2, 4);
@@ -347,6 +385,7 @@ function getPathsMetrics(paths: CustomElement[], viewBox?: string): SpriteMetric
   return {
     center: { x: cx, y: cy },
     size: { width, height },
+    pivot,
   };
 }
 

@@ -54,6 +54,7 @@ export {
   unregisterCustomSprite,
   getSprite,
   withPlacement,
+  SPRITE_ORIGIN_ID,
   isSvgFile,
 } from "./sprites/loader";
 export type { SpritePlacement } from "./sprites/loader";

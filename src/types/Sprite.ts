@@ -94,7 +94,16 @@ export type CustomSprite = Transform & {
     width: number;
     height: number;
   };
+  /** Center of the drawn bounds, in element space. */
   origin?: {
+    x: number;
+    y: number;
+  };
+  /**
+   * The point the sprite is placed, scaled and rotated about, in element space, when the SVG marks one with an
+   * element whose id is `SPRITE_ORIGIN_ID`. Unset, the sprite pivots on `origin`.
+   */
+  pivot?: {
     x: number;
     y: number;
   };
