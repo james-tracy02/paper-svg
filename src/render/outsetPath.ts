@@ -25,28 +25,40 @@ const cache = new Map<string, string>();
  * Returns the original `d` unchanged if offsetting fails or produces
  * an empty result (e.g. self-intersecting offset on tiny paths).
  */
-export const outsetPathData = (d: string, amount: number = CLIP_OUTSET): string => {
-  const key = `${amount}:${d}`;
-  const cached = cache.get(key);
-  if (cached !== undefined) return cached;
-
-  let out = d;
+/**
+ * Offsets an SVG path-data string by `amount` units: out when positive, in when negative. Undefined when offsetting
+ * fails. Uncached; see outsetPathData.
+ */
+export const offsetPathData = (d: string, amount: number): { d: string; bounds: paper.Rectangle; source: paper.Rectangle } | undefined => {
   try {
     ensureSetup();
     const src = new paper.CompoundPath(d);
     // PaperOffset grows a clockwise outline and shrinks a counter-clockwise one, so make outer outlines clockwise
     // (holes counter-clockwise, so they shrink) whichever way the path was drawn.
     src.reorient(false, true);
+    const source = src.bounds;
     const result = PaperOffset.offset(src, amount, { join: "round" });
-    if (result) {
-      out = result.pathData || d;
-      result.remove();
-    }
     src.remove();
+    if (!result) return undefined;
+    const out = { d: result.pathData, bounds: result.bounds, source };
+    result.remove();
+    return out.d ? out : undefined;
   } catch {
-    // keep original d
+    return undefined;
   }
+};
 
+/**
+ * Expand an SVG path-data string outward by `amount` units (defaults to CLIP_OUTSET).
+ * Results are cached so repeated calls with the same `d` + amount are free.
+ * Returns the original `d` unchanged if offsetting fails or produces
+ * an empty result (e.g. self-intersecting offset on tiny paths).
+ */
+export const outsetPathData = (d: string, amount: number = CLIP_OUTSET): string => {
+  const key = `${amount}:${d}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const out = offsetPathData(d, amount)?.d ?? d;
   cache.set(key, out);
   return out;
 };

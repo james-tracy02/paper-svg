@@ -50,6 +50,8 @@ interface BuilderState {
   traceRegions: string[];
   opacity?: number;
   renderGroup?: RenderGroup;
+  renderGroupForChildren?: boolean;
+  stopInheritedRenderGroup?: boolean;
   debugColor?: string;
   drivers?: Omit<NodeDriver, "mirror">[];
 }
@@ -263,9 +265,15 @@ export default class NodeBuilder {
    * a clip-path can't subtract). `outset` grows the shape in the region by that much on every side (world units).
    * How the node's outline meets the nodes the region cuts follows from how they're cut: `maskedBy` cuts its inner
    * half out of the region; `clippedBy` lifts it above them when the region has just this one member, else leaves
-   * it in place. `hoist` overrides that for a clip. Joining a region again replaces its options.
+   * it in place. `hoist` overrides that for a clip. `inset` shrinks the shape in a clip-path to stop the clipped
+   * nodes at the outline's inner edge instead. `onlyWhereCut` adds (or removes) only the part of the node its own
+   * cuts leave, in these regions alone (see `onlyWhereCut()` for all of them). Joining a region again replaces its
+   * options.
    */
-  addToRegion(names: RegionNames, options: { subtract?: boolean; outset?: number; hoist?: boolean } = {}): NodeBuilder {
+  addToRegion(
+    names: RegionNames,
+    options: { subtract?: boolean; outset?: number; hoist?: boolean; inset?: boolean; onlyWhereCut?: boolean } = {},
+  ): NodeBuilder {
     const added = regionNames(names);
     if (!added.length) return this;
     const join = (region: string): RegionJoin => ({
@@ -273,6 +281,8 @@ export default class NodeBuilder {
       ...(options.subtract ? { subtract: true } : {}),
       ...(options.outset ? { outset: options.outset } : {}),
       ...(options.hoist !== undefined ? { hoist: options.hoist } : {}),
+      ...(options.inset ? { inset: true } : {}),
+      ...(options.onlyWhereCut ? { onlyWhereCut: true } : {}),
     });
     return this.with({
       joins: [...this._state.joins.filter((existing) => !added.includes(existing.region)), ...added.map(join)],
@@ -389,6 +399,16 @@ export default class NodeBuilder {
     return this.with({ renderGroup: outer ? { id, parent: outer } : { id } });
   }
 
+  /** Every descendant joins this node's render group too (see `NodePaint.renderGroupForChildren`). */
+  renderGroupForChildren(enabled: boolean = true): NodeBuilder {
+    return this.with({ renderGroupForChildren: enabled || undefined });
+  }
+
+  /** Ignores the render group ancestors pass down (`renderGroupForChildren`), for this node and its descendants. */
+  stopInheritedRenderGroup(enabled: boolean = true): NodeBuilder {
+    return this.with({ stopInheritedRenderGroup: enabled || undefined });
+  }
+
   setDebugColor(color: string | undefined): NodeBuilder {
     return this.with({ debugColor: color });
   }
@@ -460,6 +480,8 @@ export default class NodeBuilder {
         patternSpace: s.patternSpace,
         gradientSpace: s.gradientSpace,
         renderGroup: s.renderGroup,
+        renderGroupForChildren: s.renderGroupForChildren,
+        stopInheritedRenderGroup: s.stopInheritedRenderGroup,
       }),
       outline: definedOnly({
         zIndex: s.outlineZIndex,

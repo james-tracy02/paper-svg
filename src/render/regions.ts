@@ -20,6 +20,8 @@ export type RegionMember = {
   onlyWhereCut?: boolean;
   /** Lifts (true) or keeps (false) the node's outline for the nodes the region clips; unset, the region decides. */
   hoist?: boolean;
+  /** Shrinks the node's shape in the region's clip-path by just under half its outline width (see RegionJoin.inset). */
+  inset?: boolean;
 };
 
 /** A region cutting a node: its fill (as a clip or a mask), the outline it traces (`traceOutline`), or both. */
@@ -77,8 +79,9 @@ export const resolveRegions = (
     region: join.region,
     subtract: join.subtract || undefined,
     outset: join.outset || undefined,
-    onlyWhereCut: onlyWhereCut || undefined,
+    onlyWhereCut: join.onlyWhereCut || onlyWhereCut || undefined,
     hoist: join.hoist,
+    inset: join.inset || undefined,
   }));
   // A traced outline follows the node's cuts, unless it names the regions it traces (`traceOutlineOf`).
   const tracesCuts = trace === true;

@@ -35,5 +35,6 @@ export const getSpriteSignature = (sprite: Sprite): string => {
   const repeatKey = sprite.patternRepeat ? `|repeat(${r(sprite.patternRepeat.width)},${r(sprite.patternRepeat.height)})` : "";
   const colorsKey = serializeColorRecord(sprite.colors);
   const strokeColorsKey = serializeColorRecord(sprite.strokeColors);
-  return `${spriteKey}:${transformKey}:${fillKey}:${strokeKey}:${strokeWidthKey}:${opacityKey}:${blurKey}:${lineCapKey}:${colorsKey}:${strokeColorsKey}${repeatKey}${patternKey}`;
+  const shadowOfKey = sprite.shadowOf ? `|shade(${serializeColorRecord(sprite.shadowOf)})` : "";
+  return `${spriteKey}:${transformKey}:${fillKey}:${strokeKey}:${strokeWidthKey}:${opacityKey}:${blurKey}:${lineCapKey}:${colorsKey}:${strokeColorsKey}${repeatKey}${patternKey}${shadowOfKey}`;
 };

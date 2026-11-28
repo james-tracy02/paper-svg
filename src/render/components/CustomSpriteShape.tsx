@@ -7,6 +7,7 @@ import { getZoomStrokeWidth } from "../hooks/useSpriteVisuals";
 import { pathDefId } from "../hashKey";
 import { useHoistedDefs } from "../useHoistedDefs";
 import type { BindTransform } from "../Sprite";
+import { useShade } from "../context/ShadeContext";
 
 export type CustomSpriteShapeProps = {
   ownerId: string;
@@ -60,6 +61,7 @@ const CustomSpriteShape: React.FC<CustomSpriteShapeProps> = ({
   applyLightingColor,
   bindTransform,
 }) => {
+  const shade = useShade();
   const customSprite = sprite.customSprite!;
   const customRootTransform = getSpriteTransform(customSprite);
   // One wrapper per sprite: the sprite and custom-root transforms compose on the same <g>.
@@ -82,7 +84,13 @@ const CustomSpriteShape: React.FC<CustomSpriteShapeProps> = ({
     if (pattern) return baseFill;
     const perIndexPatternId = patternFills?.[String(index)];
     if (perIndexPatternId !== undefined) return `url(#${perIndexPatternId})`;
-    if (colorKey) return sprite.colors?.[colorKey] ?? baseFill;
+    if (colorKey) {
+      // A shaded slot paints as the shade of its source slot's color.
+      const source = shade ? sprite.shadowOf?.[colorKey] : undefined;
+      const sourceColor = source ? sprite.colors?.[source] : undefined;
+      if (shade && sourceColor && sourceColor !== "none") return shade(sourceColor);
+      return sprite.colors?.[colorKey] ?? baseFill;
+    }
     return baseFill;
   };
 

@@ -121,7 +121,9 @@ const SvgMask: React.FC<MaskProps> = ({ id, region, shape, nodes, forms }) => {
         id={node.id}
         sprite={{ ...node.sprite, opacity: undefined, blur: undefined }}
         mode={mode}
-        fillOverride={maskFill}
+        // A split-off outline (setOutlineZIndex) adds only its stroke: its owner adds the fill. Filled, it would paint
+        // over the members drawn between them, such as a shape subtracted from the region.
+        fillOverride={shape !== "outline" && node.outlineOf !== undefined ? "none" : maskFill}
         strokeOverride={outset > 0 ? maskFill : member?.subtract ? maskFill : undefined}
         strokeWidthOverride={outset > 0 ? outset * 2 : undefined}
         // A sprite mask is in node space, so only then does the node transform need its own <g>.

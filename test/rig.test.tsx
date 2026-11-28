@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { NodeBuilder, Rig, SpriteBuilder, type CustomSprite, type RigProps } from "../src";
+import { NodeBuilder, Rig, ShadeProvider, SpriteBuilder, type CustomSprite, type RigProps } from "../src";
 import { getSpriteTransform } from "../src/render/transform";
 
 const render = (props: RigProps) =>
@@ -113,6 +113,52 @@ describe("Rig", () => {
     expect(clipPath).toContain(`d="${d}"`);
   });
 
+  it("insets a stroked clip member joining with inset by just under half its outline", () => {
+    const clipPathOf = (sprite: SpriteBuilder) =>
+      render({
+        body: part("root")
+          .setSprite(sprite.setStrokeWidth(2).build())
+          .addToRegion("hard", { inset: true })
+          .addJoints(part("clipped").clippedBy("hard").build())
+          .build(),
+        idPrefix: "demo",
+      }).match(/<clipPath id="demo_hard_region"[^>]*>(.*?)<\/clipPath>/)?.[1];
+
+    // A 10×10 square with a 2-wide outline shrinks by 0.9 (CLIP_INSET 0.45 of 2) on every side.
+    expect(clipPathOf(new SpriteBuilder().setPath("M 0 0 L 10 0 L 10 10 L 0 10 Z"))).toMatch(/d="M0\.9 0\.9/);
+    // A primitive becomes a path so it can be inset.
+    expect(clipPathOf(new SpriteBuilder().setShape("rect").setFill("#fff"))).toMatch(/^<path d="/);
+  });
+
+  it("paints a shadow-of slot as the provided shade of its source, and its source color without one", () => {
+    const drawing: CustomSprite = {
+      id: "shaded",
+      colors: 2,
+      strokeColors: 0,
+      elements: [
+        { d: "M 0 0 L 1 0 L 1 1 Z", colorKey: "color0" },
+        { d: "M 0 0 L 0 1 L 1 1 Z", colorKey: "color1" },
+      ],
+      translate: { x: 0, y: 0 },
+      scale: { x: 1, y: 1 },
+      rotate: 0,
+    };
+    const body = part("root")
+      .setSprite(new SpriteBuilder().setCustomSprite(drawing).setShadowColorOf(1, 0).setCustomColors("#ff0000").build())
+      .build();
+
+    const shaded = renderToStaticMarkup(
+      <svg>
+        <ShadeProvider value={(color) => `shade(${color})`}>
+          <Rig body={body} />
+        </ShadeProvider>
+      </svg>,
+    );
+    expect(shaded).toContain('fill="#ff0000"');
+    expect(shaded).toContain('fill="shade(#ff0000)"');
+    expect(count(render({ body }), 'fill="#ff0000"')).toBe(2);
+  });
+
   it("does not draw a node restricted to a group nobody defines", () => {
     const body = part("root")
       .addJoints(part("masked").maskedBy("missing").build(), part("clipped").clippedBy("missing").build())
@@ -177,5 +223,26 @@ describe("outlines", () => {
     expect(svg.indexOf(drawn("owner_outline"))).toBeGreaterThan(svg.indexOf(drawn("dependent")));
     const outlineMask = svg.slice(svg.indexOf('id="rig_owner_outline_mask"'));
     expect(outlineMask.slice(0, outlineMask.indexOf("</clipPath>"))).toContain("matrix(2, 0, 0, 2, 0, 0)");
+  });
+
+  it("adds only a setOutlineZIndex outline's stroke to a region mask, so it can't fill over a subtracted shape", () => {
+    const body = new NodeBuilder("owner")
+      .setSprite(stroked("#00ff00").build())
+      .setOutlineZIndex(10)
+      .addToRegion("cut")
+      .addAttachments(
+        new NodeBuilder("hole").setZIndex(5).addToRegion("cut", { subtract: true }).setSprite(shape("none")).build(),
+        part("masked").setZIndex(3).maskedBy("cut").build(),
+      )
+      .build();
+    const svg = render({ body, idPrefix: "demo" });
+    const mask = svg.slice(svg.indexOf('<mask id="demo_cut_region'), svg.indexOf("</mask>"));
+    const shapes = mask.match(/<rect[^>]*>/g) ?? [];
+
+    // owner, then the hole, then the owner's outline: only a stroke, not a fill over the hole
+    expect(shapes).toHaveLength(3);
+    expect(shapes[0]).toContain('fill="white"');
+    expect(shapes[1]).toContain('fill="black"');
+    expect(shapes[2]).toContain('fill="none"');
   });
 });

@@ -48,6 +48,11 @@ export type Sprite = Transform & {
   shape?: Shape;
   customSprite?: CustomSprite;
   colors?: Record<string, Color>;
+  /**
+   * Slots painted as the shade of another (`setShadowColorOf`), as target key to source key (`color2: "color0"`).
+   * `colors` holds the source color in each target, for wherever no shade is provided (see ShadeProvider).
+   */
+  shadowOf?: Record<string, string>;
   inheritStrokeColors?: Record<string, boolean>;
   strokeColors?: Record<string, Color>;
   opacity?: number;

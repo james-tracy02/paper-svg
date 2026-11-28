@@ -5,7 +5,7 @@ import type { Sprite } from "../types/Sprite";
 import type { MatrixTransform } from "../types/Transform";
 import { roundTo } from "../util/roundTo";
 import { getSpriteSignature } from "./utils/getSpriteSignature";
-import type { RenderGroup } from "../types/RenderGroup";
+import { renderGroupPath, type RenderGroup } from "../types/RenderGroup";
 import { createOutlineNode } from "./outline";
 import { createRig, solvePose, type Pose, type PoseSolution, type Rig } from "./pose";
 import { resolveRegions, type RegionCut, type RegionMember } from "./regions";
@@ -87,6 +87,17 @@ type RenderOptions = {
   parentCuts?: RegionCutRef[];
   /** The node's own cuts in this pose: its built ones and what its drivers add. */
   ownCuts?: RegionCutRef[];
+  /** Render group passed down by ancestors (`renderGroupForChildren`). */
+  parentRenderGroup?: RenderGroup;
+  /** The node's render group: its own nested in what was passed down, or what was passed down. */
+  resolvedRenderGroup?: RenderGroup;
+};
+
+/** `group` inside `outer`: its outermost ancestor gets `outer` as parent, unless `outer` is already on its path. */
+const nestRenderGroup = (group: RenderGroup | undefined, outer: RenderGroup | undefined): RenderGroup | undefined => {
+  if (!group) return outer;
+  if (!outer || renderGroupPath(group).some((g) => g.id === outer.id)) return group;
+  return { ...group, parent: nestRenderGroup(group.parent, outer) };
 };
 
 /** The solved pose, and the rig entry the walk is at: the walk visits nodes in rig entry order. */
@@ -143,7 +154,7 @@ const createRenderNode = (
     pattern: own.pattern,
     patternFills: own.patternFills,
     patternSpace: own.pattern ? solution.patternSpaces[index] : undefined,
-    renderGroup: paint.renderGroup,
+    renderGroup: opts.resolvedRenderGroup,
     blendMode: paint.blendMode,
     traceOutline,
     opacity: paint.opacity ?? opts.opacity,
@@ -177,6 +188,11 @@ const buildRenderTreeNode = (body: Node, renderOpts: Partial<RenderOptions>, ctx
   const childCuts = [...(parentCuts ?? []), ...(regionOptions.cutsForChildren ? (ownCuts ?? []) : [])];
   const nextParentJoins = childJoins.length ? childJoins : undefined;
   const nextParentCuts = childCuts.length ? childCuts : undefined;
+  // `stopInheritedRenderGroup` drops the passed-down group here; `renderGroupForChildren` passes this node's on.
+  const paintOptions = body.paint ?? {};
+  const parentRenderGroup = paintOptions.stopInheritedRenderGroup ? undefined : opts.parentRenderGroup;
+  const resolvedRenderGroup = nestRenderGroup(paintOptions.renderGroup, parentRenderGroup);
+  const nextParentRenderGroup = paintOptions.renderGroupForChildren ? resolvedRenderGroup : parentRenderGroup;
 
   const zIndex = resolveZIndex(body, opts.zIndex) + ctx.solution.zOffsets[index];
   const currentNode = createRenderNode(
@@ -188,6 +204,7 @@ const buildRenderTreeNode = (body: Node, renderOpts: Partial<RenderOptions>, ctx
       parentJoins,
       parentCuts,
       ownCuts,
+      resolvedRenderGroup,
     },
     zIndex,
   );
@@ -202,6 +219,7 @@ const buildRenderTreeNode = (body: Node, renderOpts: Partial<RenderOptions>, ctx
     opacity: currentNode.opacity, // pass opacity down to joints
     parentJoins: nextParentJoins,
     parentCuts: nextParentCuts,
+    parentRenderGroup: nextParentRenderGroup,
   }, ctx);
 
   const attachments = buildTree(body.attachments, {
@@ -212,6 +230,7 @@ const buildRenderTreeNode = (body: Node, renderOpts: Partial<RenderOptions>, ctx
     opacity: currentNode.opacity, // pass opacity down to attachments
     parentJoins: nextParentJoins,
     parentCuts: nextParentCuts,
+    parentRenderGroup: nextParentRenderGroup,
   }, ctx);
 
   const outline =

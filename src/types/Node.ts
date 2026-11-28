@@ -75,6 +75,13 @@ export type NodePaint = {
   gradientSpace?: "define" | "inherit";
   /** Composites this node with the others in the same group as one layer. */
   renderGroup?: RenderGroup;
+  /**
+   * Passes this node's render group (its own, or the one it inherited) down, so every descendant joins it too. A
+   * descendant with a group of its own gets that group nested inside the passed-down one.
+   */
+  renderGroupForChildren?: boolean;
+  /** Ignores the render group passed down from ancestors, for this node and its descendants. */
+  stopInheritedRenderGroup?: boolean;
 };
 
 /** A node's outline: its sprite's stroke, when drawn apart from its fill. */
@@ -104,6 +111,17 @@ export type RegionJoin = {
    * their inner half.
    */
   hoist?: boolean;
+  /**
+   * Shrinks the node's shape in a clip-path by just under half its outline width, so the nodes the region clips stop
+   * at the outline's inner edge, as they do in a mask. Off by default: hoisting (`hoist`) covers the edge instead.
+   * Ignored with an `outset`.
+   */
+  inset?: boolean;
+  /**
+   * Adds (or with `subtract`, removes) only the part of the node its own cuts leave, in this region alone. Like
+   * `NodeRegions.onlyWhereCut`, but for one region: the node's other regions take its whole shape.
+   */
+  onlyWhereCut?: boolean;
 };
 
 /**

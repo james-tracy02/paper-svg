@@ -120,6 +120,31 @@ describe("SpriteBuilder", () => {
     expect(sprite.colors).toEqual({ color0: "#111", color1: "#222", color2: "#222" });
   });
 
+  it("paints a shadow-of slot with its source's color and skips it in the given colors", () => {
+    const sprite = new SpriteBuilder()
+      .setCustomSprite(customSprite("three", 3))
+      .setShadowColorOf(1, 0)
+      .setCustomColors("#111", "#333")
+      .build();
+
+    expect(sprite.colors).toEqual({ color0: "#111", color1: "#111", color2: "#333" });
+    expect(sprite.shadowOf).toEqual({ color1: "color0" });
+  });
+
+  it("places a shadow-of slot by the sprite's own slots, after remapping", () => {
+    // Slots 0 and 1 swapped: the first given color goes to slot 1, so slot 0 is the one left to shade.
+    const sprite = new SpriteBuilder()
+      .setCustomSprite(customSprite("three", 3))
+      .remapColor(0, 1)
+      .remapColor(1, 0)
+      .setShadowColorOf(0, 2)
+      .setCustomColors("#111", "#333")
+      .build();
+
+    expect(sprite.colors).toEqual({ color0: "#333", color1: "#111", color2: "#333" });
+    expect(sprite.shadowOf).toEqual({ color0: "color2" });
+  });
+
   it("resolves a registered sprite id when setCustomSprite is called", () => {
     const sprite = customSprite("registered", 1);
     registerCustomSprite(sprite);

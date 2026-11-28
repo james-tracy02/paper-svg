@@ -6,6 +6,7 @@ import {
   getRenderNodes,
   invertMatrixTransform,
   NodeBuilder,
+  renderGroupPath,
   SpriteBuilder,
   transformToMatrix,
   type Node,
@@ -124,6 +125,33 @@ describe("mask inheritance", () => {
       { region: "m", subtract: undefined, outset: undefined, onlyWhereCut: undefined },
       { region: "c", outset: undefined },
     ]);
+  });
+});
+
+describe("render group inheritance", () => {
+  const path = (nodes: Map<string, RenderNode>, id: string) => renderGroupPath(nodes.get(id)!.renderGroup).map((g) => g.id);
+
+  it("passes a group to descendants, nesting their own groups in it, until stopped", () => {
+    const grandchild = new NodeBuilder("grandchild").build();
+    const child = new NodeBuilder("child").addAttachments(grandchild).build();
+    const own = new NodeBuilder("own").setRenderGroup("inner").build();
+    const stopped = new NodeBuilder("stopped").stopInheritedRenderGroup().addJoints(new NodeBuilder("below").build()).build();
+    const nodes = byId(
+      new NodeBuilder("root").setRenderGroup("outer").renderGroupForChildren().addJoints(child, own, stopped).build(),
+    );
+
+    expect(path(nodes, "root")).toEqual(["outer"]);
+    expect(path(nodes, "child")).toEqual(["outer"]);
+    expect(path(nodes, "grandchild")).toEqual(["outer"]);
+    expect(path(nodes, "own")).toEqual(["outer", "inner"]);
+    expect(nodes.get("stopped")!.renderGroup).toBeUndefined();
+    expect(nodes.get("below")!.renderGroup).toBeUndefined();
+  });
+
+  it("keeps a group to the node that set it without renderGroupForChildren", () => {
+    const nodes = byId(new NodeBuilder("root").setRenderGroup("outer").addJoints(new NodeBuilder("child").build()).build());
+
+    expect(nodes.get("child")!.renderGroup).toBeUndefined();
   });
 });
 

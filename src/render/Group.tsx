@@ -116,30 +116,6 @@ const SvgGroup: React.FC<SvgGroupProps> = ({
             <SvgSpritePattern key={idx} id={patternFillIds[idx]} sprite={patternSprite} target={g} />
           ))
         : null}
-      {clickable ? (
-        <g
-          key={`${g.id}_hit`}
-          transform={transform}
-          display={display}
-          ref={joinRefs<SVGGElement>((el) => setPartRef(g.id, el), bindNodeTransform(bindings, g.id))}
-          onPointerDown={onSelectAttachment}
-          data-render-hit={g.id}
-          style={{ pointerEvents: "visiblePainted", cursor: "pointer", opacity: 0 }}
-        >
-          <SvgSprite
-            id={`${g.id}_hit`}
-            poseNode={g.id}
-            articulated={false}
-            sprite={g.sprite}
-            mode={"default"}
-            pattern={patternId}
-            patternFills={patternFillIds}
-            cursorOverride="pointer"
-            fillOverride={spriteFillOverride}
-            strokeOverride={spriteStrokeOverride}
-          />
-        </g>
-      ) : null}
       <g
         key={g.id}
         transform={transform}

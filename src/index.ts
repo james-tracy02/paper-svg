@@ -98,6 +98,10 @@ export type { Easing, Keyframe, Track } from "./animation/helpers";
 export { ColorTransformProvider, useColorTransform } from "./render/context/ColorTransformContext";
 export type { ColorTransform } from "./render/context/ColorTransformContext";
 
+/* ---- shade (slots set with setShadowColorOf) ---- */
+export { ShadeProvider, useShade } from "./render/context/ShadeContext";
+export type { Shade } from "./render/context/ShadeContext";
+
 /* ---- low-level React primitives (advanced) ---- */
 export { default as SvgGroup } from "./render/Group";
 export { default as SvgGroupOutline } from "./render/GroupOutline";

@@ -40,6 +40,8 @@ interface BuilderState {
   shadowColor?: Color;
   highlightColorIndex?: number;
   highlightColor?: Color;
+  // Slot painted as the shade of another, as target slot to source slot (see setShadowColorOf).
+  shadowOf: Record<number, number>;
   defaultDerives?: (ColorDerive | null)[];
   lineCap?: "butt" | "round" | "square";
   lineJoin?: "miter" | "round" | "bevel";
@@ -76,19 +78,15 @@ const insertColors = (colors: Color[], inserts: [Color | undefined, number | und
   return resolved;
 };
 
+type ColorInsert = [Color | undefined, number | undefined];
+
 const buildColorMap = (
   colors: Color[],
   remappings: Record<number, number>,
-  shadowColor?: Color,
-  shadowColorIndex?: number,
-  highlightColor?: Color,
-  highlightColorIndex?: number,
+  inserts: ColorInsert[] = [],
   keyPrefix: string = "color",
 ): Record<string, Color> => {
-  const resolvedColors = insertColors(colors, [
-    [shadowColor, shadowColorIndex],
-    [highlightColor, highlightColorIndex],
-  ]);
+  const resolvedColors = insertColors(colors, inserts);
 
   return resolvedColors.reduce<Record<string, Color>>((map, color, index) => {
     const mappedIndex = remappings[index] ?? index;
@@ -140,28 +138,16 @@ const buildInheritedColorMap = (
   remappings: Record<number, number>,
   inheritSlots: Record<number, boolean>,
   customSpriteColors?: number,
-  shadowColor?: Color,
-  shadowColorIndex?: number,
-  highlightColor?: Color,
-  highlightColorIndex?: number,
+  inserts: ColorInsert[] = [],
   keyPrefix: string = "color",
 ): Record<string, Color> => {
-  const resolvedColors = insertColors(colors, [
-    [shadowColor, shadowColorIndex],
-    [highlightColor, highlightColorIndex],
-  ]);
+  const resolvedColors = insertColors(colors, inserts);
 
   const totalSlots =
     typeof customSpriteColors === "number"
       ? customSpriteColors
       : resolvedColors.length + Object.keys(inheritSlots).length;
-
-  const assignableSlots: number[] = [];
-  for (let slotIndex = 0; slotIndex < totalSlots; slotIndex += 1) {
-    if (!inheritSlots[slotIndex]) {
-      assignableSlots.push(slotIndex);
-    }
-  }
+  const assignableSlots = assignableSlotsOf(totalSlots, inheritSlots);
 
   return resolvedColors.reduce<Record<string, Color>>((map, color, index) => {
     if (index >= assignableSlots.length) return map;
@@ -171,6 +157,27 @@ const buildInheritedColorMap = (
     map[getKey(mappedSlot, keyPrefix)] = color;
     return map;
   }, {});
+};
+
+/** The slots colors are assigned to, in order: every slot but those inheriting the stroke color. */
+const assignableSlotsOf = (totalSlots: number, inheritSlots: Record<number, boolean>) => {
+  const slots: number[] = [];
+  for (let slotIndex = 0; slotIndex < totalSlots; slotIndex += 1) if (!inheritSlots[slotIndex]) slots.push(slotIndex);
+  return slots;
+};
+
+/**
+ * The position in the color list (shadow and highlight colors included) that lands on `slot` once remapped, so a
+ * color inserted there fills that slot. `assignable` is the slot each position goes to when some slots inherit
+ * the stroke color.
+ */
+const positionOfSlot = (slot: number, remappings: Record<number, number>, assignable?: number[]) => {
+  const target = assignable ? assignable.indexOf(slot) : slot;
+  if (target < 0) return undefined;
+  const remapped = Object.entries(remappings).find(([, to]) => to === target);
+  if (remapped) return Number(remapped[0]);
+  // Unmapped positions keep their place, unless another position was remapped onto it.
+  return remappings[target] === undefined || remappings[target] === target ? target : undefined;
 };
 
 export default class SpriteBuilder {
@@ -193,6 +200,7 @@ export default class SpriteBuilder {
         remappings: {},
         strokeRemappings: {},
         inheritStrokeColors: {},
+        shadowOf: {},
         blur: undefined,
         fillGradient: undefined,
         fillGradients: {},
@@ -382,6 +390,15 @@ export default class SpriteBuilder {
     return this.with({ shadowColor: color });
   }
 
+  /**
+   * Paints slot `target` as the shade of slot `source` (both the sprite's own slots, `colorN`), wherever a shade is
+   * provided (see ShadeProvider). Like a shadow color index, the target takes no color of its own: the colors
+   * given to setCustomColors skip it.
+   */
+  setShadowColorOf(target: number, source: number): SpriteBuilder {
+    return this.with({ shadowOf: { ...this._state.shadowOf, [target]: source } });
+  }
+
   setHighlightColorIndex(index: number): SpriteBuilder {
     return this.with({ highlightColorIndex: index });
   }
@@ -487,7 +504,30 @@ export default class SpriteBuilder {
     }, {});
     const hasInheritedSlots = Object.keys(inheritSlots).length > 0;
     const requiredColors = s.customSprite?.colors ?? 0;
-    const paddedColors = padColors(s.colors, requiredColors);
+    // Shaded slots take no color of their own, so the given colors pad to the slots left.
+    const paddedColors = padColors(s.colors, requiredColors - Object.keys(s.shadowOf).length);
+    // Shaded slots take a placeholder in the color list, at the position that lands on them; once the map is
+    // built each gets its source's color.
+    const assignable = hasInheritedSlots
+      ? assignableSlotsOf(requiredColors || paddedColors.length + Object.keys(inheritSlots).length, inheritSlots)
+      : undefined;
+    const colorInserts: ColorInsert[] = [
+      [s.shadowColor, s.shadowColorIndex],
+      [s.highlightColor, s.highlightColorIndex],
+      ...Object.keys(s.shadowOf).map((target): ColorInsert => ["", positionOfSlot(Number(target), s.remappings, assignable)]),
+    ];
+    const builtColors = hasInheritedSlots
+      ? buildInheritedColorMap(paddedColors, s.remappings, inheritSlots, s.customSprite?.colors, colorInserts, "color")
+      : buildColorMap(paddedColors, s.remappings, colorInserts, "color");
+    const shadowOf = Object.keys(s.shadowOf).length
+      ? Object.fromEntries(Object.entries(s.shadowOf).map(([target, source]) => [getKey(Number(target)), getKey(source)]))
+      : undefined;
+    if (shadowOf) {
+      for (const [target, source] of Object.entries(shadowOf)) {
+        if (builtColors[source] !== undefined) builtColors[target] = builtColors[source];
+        else delete builtColors[target];
+      }
+    }
     const elements = s.customSprite?.elements.map((el, index) => {
       const outset = s.outsets[index];
       if (!outset || !el.d) {
@@ -527,29 +567,10 @@ export default class SpriteBuilder {
       shape: s.shape,
       skew: { x: s.skewX ?? 0, y: s.skewY ?? 0 },
   customSprite,
-      colors: hasInheritedSlots
-        ? buildInheritedColorMap(
-            paddedColors,
-            s.remappings,
-            inheritSlots,
-            s.customSprite?.colors,
-            s.shadowColor,
-            s.shadowColorIndex,
-            s.highlightColor,
-            s.highlightColorIndex,
-            "color",
-          )
-        : buildColorMap(
-            paddedColors,
-            s.remappings,
-            s.shadowColor,
-            s.shadowColorIndex,
-            s.highlightColor,
-            s.highlightColorIndex,
-            "color",
-          ),
+      colors: builtColors,
+      shadowOf,
       inheritStrokeColors: Object.keys(inheritStrokeColors).length ? inheritStrokeColors : undefined,
-      strokeColors: buildColorMap(s.strokeColors, s.strokeRemappings, undefined, undefined, undefined, undefined, "stroke_color"),
+      strokeColors: buildColorMap(s.strokeColors, s.strokeRemappings, [], "stroke_color"),
       opacity: s.opacity,
       pattern: s.pattern,
       patternFills: Object.keys(s.patternFills).length ? { ...s.patternFills } : undefined,
