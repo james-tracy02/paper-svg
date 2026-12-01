@@ -68,6 +68,10 @@ export type Sprite = Transform & {
   href?: string;
   lineCap?: "butt" | "round" | "square";
   lineJoin?: "miter" | "round" | "bevel";
+  /**
+   * Gaussian blur, 0–5, relative to the sprite's size: 1 softens any sprite as much as a 1px blur softens a primitive
+   * shape (whose box is 10 units), whatever units a custom sprite's SVG was drawn in (see spriteBlurRadius).
+   */
   blur?: number;
   maskScale?: {
     x: number;

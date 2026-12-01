@@ -44,6 +44,8 @@ export * from "./render/transform";
 export * from "./render/utils/dragMath";
 export * from "./render/utils/dragTransforms";
 export * from "./render/utils/screenToSvg";
+export { measureSpriteColumn } from "./render/spriteColumn";
+export type { SpriteColumn, SpriteColumnOptions } from "./render/spriteColumn";
 
 /* ---- sprite loader ---- */
 export {

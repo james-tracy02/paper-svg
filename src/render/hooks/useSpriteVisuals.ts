@@ -16,6 +16,23 @@ export function getStrokePadding(zoom: number) {
   return aaKernel * (1 - blend) + filterResample * blend;
 }
 
+/** The box a primitive shape is drawn in (see the shape components): the size a blur amount is measured against. */
+const PRIMITIVE_SIZE = 10;
+
+/**
+ * The CSS blur radius for `sprite`, in the space its shapes are drawn in (the filter sits on the shape elements, inside
+ * the sprite and custom-root transforms). `Sprite.blur` is relative to the sprite's size: blur 1 softens any sprite as
+ * much as it softens a primitive shape, whose box is 10 units, so a custom sprite is blurred by its smaller side over
+ * 10. Without this a custom sprite's blur would be in whatever units its SVG was drawn in, which vary wildly.
+ */
+export const spriteBlurRadius = (sprite: Pick<Sprite, "blur" | "customSprite">): number => {
+  const amount = Math.min(5, Math.max(0, sprite.blur ?? 0));
+  if (!amount) return 0;
+  const size = sprite.customSprite?.size;
+  const side = size ? Math.min(size.width, size.height) || Math.max(size.width, size.height) : 0;
+  return (amount * (side || PRIMITIVE_SIZE)) / PRIMITIVE_SIZE;
+};
+
 const getSpriteAttributes = (
   sprite: Sprite,
   mode: RenderMode,
@@ -197,8 +214,8 @@ export const useSpriteVisuals = ({
   const baseStroke = stroke;
   const litFill = applyLightingColor(baseFill);
   const litStroke = applyLightingColor(baseStroke) ?? baseStroke;
-  const blurRadius = typeof sprite.blur === "number" ? Math.min(5, Math.max(0, sprite.blur)) : undefined;
-  const blurFilter = typeof blurRadius === "number" && blurRadius > 0 ? `blur(${blurRadius}px)` : undefined;
+  const blurRadius = spriteBlurRadius(sprite);
+  const blurFilter = blurRadius > 0 ? `blur(${roundTo(blurRadius, 4)}px)` : undefined;
   // Only what differs from the inherited defaults (SPRITE_ROOT_STYLE, cursor auto) goes on the element.
   const resolvedCursor = cursorOverride ?? cursor;
   const spriteStyle = useMemo<SpriteStyle>(() => {
