@@ -72,3 +72,61 @@ export const uniteClipElements = (elements: readonly CustomElement[], indices?: 
   known.set(indicesKey, out);
   return out;
 };
+
+/** How far apart points on the same line can be, as a fraction of the shape's size. */
+const ON_LINE = 1e-3;
+
+/** The points a quarter, half and three quarters along a curve. */
+const samplesOf = (curve: paper.Curve) => [0.25, 0.5, 0.75].map((time) => curve.getPointAtTime(time));
+
+const openEdges = (united: string, elements: readonly CustomElement[]): string => {
+  ensureSetup();
+  const shape = new paper.CompoundPath({ pathData: united, insert: false });
+  const lines = elements
+    .filter((element) => element.d)
+    .map((element) => {
+      const d = element.transform ? svgpath(element.d!).transform(element.transform).toString() : element.d!;
+      return new paper.CompoundPath({ pathData: d, insert: false });
+    });
+  const tolerance = Math.max(shape.bounds.width, shape.bounds.height) * ON_LINE;
+  const gaps = lines
+    .flatMap((line) => line.children as paper.Path[])
+    .filter((path) => !path.closed && path.segments.length > 1)
+    .map((path) => new paper.Path.Line({ from: path.lastSegment.point, to: path.firstSegment.point, insert: false }))
+    .filter((gap) => gap.length > tolerance);
+  if (!gaps.length) return united;
+
+  const on = (path: paper.PathItem, point: paper.Point) => path.getNearestPoint(point).getDistance(point) <= tolerance;
+  let opened = false;
+  for (const path of shape.children as paper.Path[]) {
+    if (!path.closed) continue;
+    const [undrawn] = path.curves
+      .filter((curve) => curve.length > tolerance)
+      .filter((curve) => gaps.some((gap) => samplesOf(curve).every((point) => on(gap, point))))
+      .filter((curve) => !samplesOf(curve).some((point) => lines.some((line) => on(line, point))))
+      .sort((a, b) => b.length - a.length);
+    if (!undrawn) continue;
+    // Start where the edge ends, so it's the one left out.
+    const first = undrawn.segment2.index;
+    const segments = path.segments.map((segment) => segment.clone());
+    path.segments = [...segments.slice(first), ...segments.slice(0, first)];
+    path.closed = false;
+    opened = true;
+  }
+  return opened ? shape.pathData : united;
+};
+
+const openedByElements = new WeakMap<readonly CustomElement[], Map<string, string>>();
+
+/**
+ * `united` (see uniteClipElements) left open at an edge none of the sprite's `elements` draws: the line an open path is
+ * filled up to, which merging turns into an edge like any other. It fills the same, and insetPathData doesn't shrink
+ * a shape from where it's open. Each subpath opens once, at its longest such edge. Cached.
+ */
+export const openUndrawnEdges = (united: string, elements: readonly CustomElement[]): string => {
+  let known = openedByElements.get(elements);
+  if (!known) openedByElements.set(elements, (known = new Map()));
+  let out = known.get(united);
+  if (out === undefined) known.set(united, (out = openEdges(united, elements)));
+  return out;
+};

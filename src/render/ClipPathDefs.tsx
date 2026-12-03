@@ -4,7 +4,7 @@ import { insetPathData, linearOf, multiplyLinear } from "./insetPath";
 import type { Matrix2x2 } from "../types/Transform";
 import type { Sprite } from "../types/Sprite";
 import { outsetPathData } from "./outsetPath";
-import { clipElements, uniteClipElements } from "./unitePaths";
+import { clipElements, openUndrawnEdges, uniteClipElements } from "./unitePaths";
 import type { RegionDef } from "./layerPlan";
 import { membership } from "./regions";
 import type { RenderNode } from "./RenderTree";
@@ -83,8 +83,9 @@ const renderClipElement = (
     const { elements } = sprite.customSprite;
     const rootTransform = [combinedTransform, getSpriteTransform(sprite.customSprite, 4)].join(" ");
     // Several filled elements draw as one path, merged once, so the browser never merges their shared edges.
-    const united = uniteClipElements(elements, sprite.clipPathIndices);
-    if (united)
+    const merged = uniteClipElements(elements, sprite.clipPathIndices);
+    if (merged) {
+      const united = insetting ? openUndrawnEdges(merged, elements) : merged;
       return (
         <path
           key={key}
@@ -93,6 +94,7 @@ const renderClipElement = (
           transform={rootTransform}
         />
       );
+    }
     return clipElements(elements, sprite.clipPathIndices).map(({ element, index }) => {
       const t = [rootTransform, element.transform].filter(Boolean).join(" ");
       const elementLinear = linearOf(element.transform);

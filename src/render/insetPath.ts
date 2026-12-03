@@ -74,6 +74,54 @@ const contains = (outer: { left: number; top: number; right: number; bottom: num
   );
 };
 
+/** Pieces each curve is cut into before it's shrunk, in the order tried: the offset fails on some shapes at one and not another. */
+const CURVE_PIECES = [2, 4, 3];
+
+/**
+ * `d` made ready to shrink by `amount`: closed, its curves cut into `pieces`.
+ *
+ * - An open subpath is filled up to the line joining its ends, but has no outline there, so the shape shouldn't shrink
+ *   from that line. The line is moved out by `amount`, and shrinking brings it back to where it was.
+ * - PaperOffset checks a curve's offset only at its middle, so a lopsided curve comes out too far in along one half.
+ *   Shorter curves are close to even.
+ */
+const readyToShrink = (d: string, amount: number, pieces: number): string => {
+  ensureSetup();
+  const compound = new paper.CompoundPath({ pathData: d, insert: false });
+  for (const path of compound.children as paper.Path[]) {
+    if (!path.closed && path.segments.length > 1) {
+      const start = path.firstSegment.point;
+      const end = path.lastSegment.point;
+      const gap = start.subtract(end);
+      if (gap.length > OPEN_GAP) {
+        const out = new paper.Point(gap.y, -gap.x).normalize(path.area >= 0 ? amount : -amount);
+        path.add(end.add(out), start.add(out));
+      }
+    }
+    path.closed = true;
+    for (const curve of path.curves.slice()) {
+      if (!curve.hasHandles()) continue;
+      for (let left = pieces; left > 1; left--) curve.divideAtTime((left - 1) / left);
+    }
+  }
+  const out = compound.pathData;
+  compound.remove();
+  return out;
+};
+
+/** The widest gap between a subpath's ends that still counts as closed. */
+const OPEN_GAP = 1e-3;
+
+/** `d` shrunk by `amount` in its own space; undefined when every try fails or strays outside `d`. */
+const shrink = (d: string, amount: number, source: paper.Rectangle | undefined): string | undefined => {
+  if (!source) return undefined;
+  for (const pieces of CURVE_PIECES) {
+    const result = offsetPathData(readyToShrink(d, amount, pieces), -amount);
+    if (result && contains(source, result.bounds)) return result.d;
+  }
+  return undefined;
+};
+
 /**
  * `d` shrunk by `amount` world units on every side (grown, when negative), where `linear` maps its space to the world. The offset is made
  * in the space of `linear`'s stretch (see stretchOf), so it's even in the world however the shape is scaled or
@@ -95,10 +143,10 @@ export const insetPathData = (d: string, amount: number, linear: Matrix2x2): str
     if (amount > 0 && source && (source.width <= 2 * amount || source.height <= 2 * amount)) {
       out = "";
     } else {
-      const result = offsetPathData(stretched, -amount);
-      // An offset that fails or strays outside its source keeps the shape as is.
-      if (result && (amount < 0 || contains(result.source, result.bounds))) {
-        out = svgpath(closeExactly(result.d))
+      const offset = amount > 0 ? shrink(stretched, amount, source) : offsetPathData(stretched, -amount)?.d;
+      // An offset that fails keeps the shape as is.
+      if (offset) {
+        out = svgpath(closeExactly(offset))
           .matrix([stretch.d / det, -stretch.b / det, -stretch.c / det, stretch.a / det, 0, 0])
           .toString();
       }

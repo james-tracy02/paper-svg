@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import paper from "paper";
 import { insetPathData, linearOf, stretchOf } from "../src/render/insetPath";
 import { closeExactly, ensureSetup, outsetPathData } from "../src/render/outsetPath";
+import { openUndrawnEdges, uniteClipElements } from "../src/render/unitePaths";
+import type { CustomElement } from "../src/types/Sprite";
 
 const boundsOf = (d: string, matrix?: [number, number, number, number]) => {
   ensureSetup();
@@ -39,6 +41,58 @@ describe("insetPathData", () => {
 
   it("leaves the path alone for no inset", () => {
     expect(insetPathData(SQUARE, 0, IDENTITY)).toBe(SQUARE);
+  });
+});
+
+describe("insetPathData, open and lopsided paths", () => {
+  const pathOf = (d: string) => {
+    ensureSetup();
+    const path = new paper.CompoundPath({ pathData: d, insert: false });
+    for (const child of path.children as paper.Path[]) child.closed = true;
+    return path;
+  };
+
+  it("doesn't shrink from an open subpath's undrawn edge, whichever way it's drawn", () => {
+    // Open along the top.
+    expect(boundsOf(insetPathData("M0 0L0 10L10 10L10 0", 1, IDENTITY))).toEqual([1, 0, 8, 9]);
+    expect(boundsOf(insetPathData("M10 0L10 10L0 10L0 0", 1, IDENTITY))).toEqual([1, 0, 8, 9]);
+  });
+
+  it("stays the same distance from the line all along a collar", () => {
+    // One side of project-k's collar_front: open at the top, its neckline a curve with one empty handle.
+    const COLLAR =
+      "M2.7032 0.975c3.1351 3.1326 6.6834 4.6605 6.6834 4.6605-0.838 0.0554-0.9797 0.0662-1.4663 0.6169-1.3734 1.8711-5.3188 6.9859-5.3188 6.9859C1.2491 9.9467 0.25 4.4412 0.25 4.4412l1.8703-4.1912";
+    const amount = 0.18;
+    const line = new paper.CompoundPath({ pathData: COLLAR, insert: false });
+    const shape = pathOf(COLLAR);
+    const inset = pathOf(insetPathData(COLLAR, amount, IDENTITY));
+    const { left, top, width, height } = shape.bounds;
+    const wrong: string[] = [];
+    for (let i = 0; i < 80; i++)
+      for (let j = 0; j < 80; j++) {
+        const point = new paper.Point(left + ((i + 0.5) / 80) * width, top + ((j + 0.5) / 80) * height);
+        const distance = shape.contains(point) ? line.getNearestPoint(point).getDistance(point) : 0;
+        if (Math.abs(distance - amount) < amount * 0.06) continue;
+        if (inset.contains(point) !== distance > amount) wrong.push(`${point.x.toFixed(2)},${point.y.toFixed(2)}`);
+      }
+    expect(wrong).toEqual([]);
+  });
+});
+
+describe("openUndrawnEdges", () => {
+  const element = (d: string, extra: Partial<CustomElement> = {}) => ({ d, ...extra }) as CustomElement;
+  // Open along the top, with a closed strip along the bottom.
+  const open = element("M0 0L0 10L10 10L10 0");
+  const strip = element("M0 8L0 10L10 10L10 8Z");
+  const insetOf = (elements: CustomElement[]) =>
+    boundsOf(insetPathData(openUndrawnEdges(uniteClipElements(elements)!, elements), 1, IDENTITY));
+
+  it("keeps a merged shape from shrinking where no element draws its edge", () => {
+    expect(insetOf([open, strip])).toEqual([1, 0, 8, 9]);
+  });
+
+  it("shrinks it where another element draws that edge, filled or not", () => {
+    expect(insetOf([open, strip, element("M0 0L10 0", { noFill: true })])).toEqual([1, 1, 8, 8]);
   });
 });
 
