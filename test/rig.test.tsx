@@ -1,3 +1,5 @@
+import { insetPathData } from "../src/render/insetPath";
+import { OUTLINE_OVERLAP } from "../src/render/layerPlan";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { NodeBuilder, Rig, ShadeProvider, SpriteBuilder, type CustomSprite, type RigProps } from "../src";
@@ -113,21 +115,58 @@ describe("Rig", () => {
     expect(clipPath).toContain(`d="${d}"`);
   });
 
-  it("insets a stroked clip member joining with inset by just under half its outline", () => {
-    const clipPathOf = (sprite: SpriteBuilder) =>
-      render({
-        body: part("root")
-          .setSprite(sprite.setStrokeWidth(2).build())
-          .addToRegion("hard", { inset: true })
-          .addJoints(part("clipped").clippedBy("hard").build())
+  it("places a clip member exactly where the member is drawn", () => {
+    const svg = render({
+      body: part("root")
+        .setSprite(new SpriteBuilder().setPath("M 0 0 L 10 0 L 10 10 Z").setScale(0.71234, 1.23456).build())
+        .rotateBy(12.3456)
+        .addToRegion("hard")
+        .addJoints(part("clipped").clippedBy("hard").build())
+        .build(),
+      idPrefix: "demo",
+    });
+    const clip = svg.match(/<clipPath id="demo_hard_region"[^>]*><path[^>]*transform="([^"]*)"/)?.[1];
+    const drawn = svg.match(/<g transform="([^"]*)"[^>]*data-render-id="root"[^>]*><path transform="([^"]*)"/);
+
+    expect(clip).toBeDefined();
+    expect(clip).toBe(`${drawn?.[1]} ${drawn?.[2]}`);
+  });
+
+  describe("a clip member's shape and its outline", () => {
+    const D = "M 0 0 L 10 0 L 10 10 L 0 10 Z";
+    type Join = Parameters<NodeBuilder["addToRegion"]>[1];
+    const clipPathOf = (join: Join, { sprite = new SpriteBuilder().setPath(D), outlineZ }: { sprite?: SpriteBuilder; outlineZ?: number } = {}) => {
+      const member = part("root").setSprite(sprite.setStrokeWidth(2).build()).addToRegion("hard", join);
+      return render({
+        body: (outlineZ === undefined ? member : member.setOutlineZIndex(outlineZ))
+          .addJoints(part("clipped").setZIndex(1, "absolute").clippedBy("hard").build())
           .build(),
         idPrefix: "demo",
       }).match(/<clipPath id="demo_hard_region"[^>]*>(.*?)<\/clipPath>/)?.[1];
+    };
 
-    // A 10×10 square with a 2-wide outline shrinks by 0.9 (CLIP_INSET 0.45 of 2) on every side.
-    expect(clipPathOf(new SpriteBuilder().setPath("M 0 0 L 10 0 L 10 10 L 0 10 Z"))).toMatch(/d="M0\.9 0\.9/);
-    // A primitive becomes a path so it can be inset.
-    expect(clipPathOf(new SpriteBuilder().setShape("rect").setFill("#fff"))).toMatch(/^<path d="/);
+    it("shrinks to just short of the inner edge of an outline the clipped nodes paint over", () => {
+      // Half of the 2-wide outline is inside; the clipped nodes reach over OUTLINE_OVERLAP of it.
+      const shrunk = insetPathData(D, 2 * (0.5 - OUTLINE_OVERLAP), { a: 1, b: 0, c: 0, d: 1 });
+      expect(shrunk).not.toBe(D);
+      expect(clipPathOf({ hoist: false })).toContain(`d="${shrunk}"`);
+      // So does an outline drawn apart from the fill, over it.
+      expect(clipPathOf({ hoist: false }, { outlineZ: 0.5 })).toContain(`d="${shrunk}"`);
+      // A primitive becomes a path so it can be inset.
+      expect(clipPathOf({ hoist: false }, { sprite: new SpriteBuilder().setShape("rect").setFill("#fff") })).toMatch(/^<path d="/);
+    });
+
+    it("grows slightly onto an outline drawn below the fill", () => {
+      // The outline is drawn 4 wide, so 2 show: OUTLINE_OVERLAP of that.
+      const grown = insetPathData(D, -2 * OUTLINE_OVERLAP, { a: 1, b: 0, c: 0, d: 1 });
+      expect(clipPathOf({ hoist: false }, { outlineZ: -1 })).toContain(`d="${grown}"`);
+    });
+
+    it("stays as is under an outline drawn above the clipped nodes, or when told to", () => {
+      expect(clipPathOf({})).toContain(`d="${D}"`);
+      expect(clipPathOf({ hoist: false }, { outlineZ: 2 })).toContain(`d="${D}"`);
+      expect(clipPathOf({ hoist: false, inset: false })).toContain(`d="${D}"`);
+    });
   });
 
   it("paints a shadow-of slot as the provided shade of its source, and its source color without one", () => {

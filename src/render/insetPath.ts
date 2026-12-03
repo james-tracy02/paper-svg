@@ -75,12 +75,12 @@ const contains = (outer: { left: number; top: number; right: number; bottom: num
 };
 
 /**
- * `d` shrunk by `amount` world units on every side, where `linear` maps its space to the world. The offset is made
+ * `d` shrunk by `amount` world units on every side (grown, when negative), where `linear` maps its space to the world. The offset is made
  * in the space of `linear`'s stretch (see stretchOf), so it's even in the world however the shape is scaled or
  * skewed, and holds while the node turns. A shape the inset swallows comes back empty. Cached.
  */
 export const insetPathData = (d: string, amount: number, linear: Matrix2x2): string => {
-  if (amount <= 0) return d;
+  if (!amount) return d;
   const stretch = stretchOf(linear);
   const key = `${amount}|${stretch.a}|${stretch.b}|${stretch.d}`;
   let cache = byPath.get(d);
@@ -92,12 +92,12 @@ export const insetPathData = (d: string, amount: number, linear: Matrix2x2): str
   if (det > 0) {
     const stretched = svgpath(d).matrix([stretch.a, stretch.b, stretch.c, stretch.d, 0, 0]).toString();
     const source = boundsOf(stretched);
-    if (source && (source.width <= 2 * amount || source.height <= 2 * amount)) {
+    if (amount > 0 && source && (source.width <= 2 * amount || source.height <= 2 * amount)) {
       out = "";
     } else {
       const result = offsetPathData(stretched, -amount);
       // An offset that fails or strays outside its source keeps the shape as is.
-      if (result && contains(result.source, result.bounds)) {
+      if (result && (amount < 0 || contains(result.source, result.bounds))) {
         out = svgpath(result.d)
           .matrix([stretch.d / det, -stretch.b / det, -stretch.c / det, stretch.a / det, 0, 0])
           .toString();

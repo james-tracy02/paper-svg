@@ -265,8 +265,8 @@ export default class NodeBuilder {
    * a clip-path can't subtract). `outset` grows the shape in the region by that much on every side (world units).
    * How the node's outline meets the nodes the region cuts follows from how they're cut: `maskedBy` cuts its inner
    * half out of the region; `clippedBy` lifts it above them when the region has just this one member, else leaves
-   * it in place. `hoist` overrides that for a clip. `inset` shrinks the shape in a clip-path to stop the clipped
-   * nodes at the outline's inner edge instead. `onlyWhereCut` adds (or removes) only the part of the node its own
+   * it in place and fits the clip-path to it, so the clipped nodes end just onto the visible line. `hoist` overrides
+   * the first for a clip; `inset: false` or an `outset` turns off the second. `onlyWhereCut` adds (or removes) only the part of the node its own
    * cuts leave, in these regions alone (see `onlyWhereCut()` for all of them). Joining a region again replaces its
    * options.
    */
@@ -281,7 +281,7 @@ export default class NodeBuilder {
       ...(options.subtract ? { subtract: true } : {}),
       ...(options.outset ? { outset: options.outset } : {}),
       ...(options.hoist !== undefined ? { hoist: options.hoist } : {}),
-      ...(options.inset ? { inset: true } : {}),
+      ...(options.inset !== undefined ? { inset: options.inset } : {}),
       ...(options.onlyWhereCut ? { onlyWhereCut: true } : {}),
     });
     return this.with({

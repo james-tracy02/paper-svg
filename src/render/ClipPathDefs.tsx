@@ -10,8 +10,9 @@ import { membership } from "./regions";
 import type { RenderNode } from "./RenderTree";
 import { bindPose, displayOf, joinRefs, PoseBindingsContext, prefixWriter, setAttr, type PoseBindings } from "./poseBindings";
 
-const CLIP_PRECISION = 3;
-const clipNodeTransform = (node: RenderNode) => matrixTransformToSvg(node.matrix, CLIP_PRECISION);
+// Rounded exactly as the drawn nodes' transforms are: rounded any differently, a clip's edge shifts against the outline
+// it meets by a different amount each frame, which shows as jitter while a pose moves.
+const clipNodeTransform = (node: RenderNode) => matrixTransformToSvg(node.matrix);
 
 /** Ref callback factory for a clip shape of `node`: its transform as rendered, and its path if driven. */
 type BindClip = (
@@ -43,15 +44,6 @@ const PRIMITIVE_PATHS: Partial<Record<string, string>> = {
 };
 
 /**
- * How far a stroked member joining with `inset` is inset, as a fraction of its outline width. Half would stop exactly
- * at the outline's inner edge; a little less tucks the clipped content under the outline, so no pixels show through
- * between the two antialiased edges.
- */
-const CLIP_INSET = 0.45;
-
-const isStroked = (node: RenderNode) => (node.sprite.strokeWidth ?? 0) > 0 && node.sprite.stroke !== "none";
-
-/**
  * Render a bare shape element for use inside <clipPath>.
  * No <g> wrappers — browsers treat <g> inside <clipPath> as empty.
  * The node's world matrix and sprite transform are concatenated
@@ -60,8 +52,8 @@ const isStroked = (node: RenderNode) => (node.sprite.strokeWidth ?? 0) > 0 && no
  * Custom sprites need an extra translate(-w/2, -h/2) to re-centre
  * the path geometry, which is authored with top-left at the origin.
  *
- * `outset` grows the shape by that much; otherwise `inset` (world units) shrinks it, so what the clip-path draws
- * stops at the inner edge of the member's outline, as an inset mask does. An inset shape is offset in the space of
+ * `outset` grows the shape by that much; otherwise `inset` (world units) shrinks it, or grows it when negative, to
+ * fit the member's outline (see clipInsets). An inset shape is offset in the space of
  * its world stretch (see insetPathData), so a live pose rewrites its path only when the stretch changes.
  */
 const renderClipElement = (
@@ -76,7 +68,7 @@ const renderClipElement = (
 ) => {
   const combinedTransform = `${nodeTransform} ${spriteTransform}`;
   const shape = sprite.shape ?? "ellipse";
-  const insetting = !outset && inset > 0;
+  const insetting = !outset && inset !== 0;
   // The world's linear map of the space the sprite's paths are drawn in (node, sprite and custom sprite root).
   const spaceOf = (at: RenderNode): Matrix2x2 => spriteUserSpace(at.matrix, sprite).matrix;
   const shaped = (d: string, linear: Matrix2x2) =>
@@ -193,11 +185,10 @@ const ClipPathDefs: React.FC<ClipPathDefsProps> = ({ defs }) => {
             if (node.noSprite || (node.hidden && !bindings)) return null;
             if (node.outlineOf !== undefined && def.nodes.some((owner) => owner.id === node.outlineOf)) return null;
             const nodeTransform = clipNodeTransform(node);
-            const spriteTransform = getSpriteTransform(node.sprite, CLIP_PRECISION);
+            const spriteTransform = getSpriteTransform(node.sprite);
             const sprite = { ...node.sprite, fill: "white", colors: {} };
             const member = membership(node, def.region);
-            // Half the outline is inside the shape: leaving (most of) it out stops what the clip-path draws at the outline.
-            const inset = member?.inset && isStroked(node) ? (node.sprite.strokeWidth ?? 0) * CLIP_INSET * strokeUnit : 0;
+            const inset = (def.insets?.get(node.id) ?? 0) * strokeUnit;
             return renderClipElement(
               node,
               sprite,

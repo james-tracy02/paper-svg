@@ -99,7 +99,15 @@ export const resolveVisibleNodes = (nodes: RenderNode[]): RenderNode[] => {
 export type RegionShape = "full" | "inset" | "outline";
 
 /** One <clipPath> or <mask> definition of a region's shape. */
-export type RegionDef = { key: string; id: string; region: string; shape: RegionShape; nodes: RenderNode[] };
+export type RegionDef = {
+  key: string;
+  id: string;
+  region: string;
+  shape: RegionShape;
+  nodes: RenderNode[];
+  /** Clip-paths only: how far members' shapes shrink (negative: grow), by node id, in stroke pixels (see clipInsets). */
+  insets?: ReadonlyMap<string, number>;
+};
 
 /**
  * The definitions drawn for a region, as its users need them: `clipId` for `clippedBy` (the full shape),
@@ -166,6 +174,32 @@ const warnOnce = (message: string) => {
 };
 
 /**
+ * How far clipped nodes reach onto an outline they paint over, as a fraction of its visible width. Ending exactly at
+ * the line's inner edge would leave two antialiased edges on the same pixels, with the fill beneath showing through.
+ */
+export const OUTLINE_OVERLAP = 0.05;
+
+/**
+ * How far each member's shape shrinks in its region's clip-path (negative: grows), by node id, so the nodes it clips
+ * end just onto the visible part of the member's outline. Only for outlines those nodes paint over: a hoisted outline,
+ * or any other above them all, covers the clip's edge itself. `topClippedZ` is the highest clipped node's z-index.
+ */
+const clipInsets = (region: Region, outlineByOwnerId: Map<string, RenderNode>, topClippedZ: number): Map<string, number> => {
+  const insets = new Map<string, number>();
+  for (const node of region.members) {
+    const member = membership(node, region.name);
+    if (isOutlineNode(node) || node.noSprite || member?.outset || member?.inset === false) continue;
+    const outline = outlineByOwnerId.get(node.id) ?? node;
+    if (!isStroked(outline) || outline.zIndex > topClippedZ) continue;
+    const width = outline.sprite.strokeWidth ?? 0;
+    // Below the fill, only the outer half shows, starting at the shape's edge.
+    const inset = outline.zIndex < node.zIndex ? -(width / 2) * OUTLINE_OVERLAP : width * (0.5 - OUTLINE_OVERLAP);
+    insets.set(node.id, inset);
+  }
+  return insets;
+};
+
+/**
  * The definitions each region needs, as its users ask for them: a clip-path for `clippedBy` (and render groups'
  * `clip`), an inset mask for `maskedBy` (and render groups' `mask`), a full mask for masked nodes that trace the
  * region's outline, and the outline mask they trace.
@@ -204,6 +238,15 @@ const planDefs = ({ nodes, visibleNodes, getRenderGroupOptions, scopeId }: PlanL
     }
   }
 
+  const outlineByOwnerId = new Map<string, RenderNode>();
+  const topClippedZ = new Map<string, number>();
+  for (const node of visibleNodes) {
+    if (node.outlineOf !== undefined) outlineByOwnerId.set(node.outlineOf, node);
+    // A node tracing the outline covers it on purpose.
+    if (node.noSprite || node.traceOutline) continue;
+    for (const name of clipCuts(node)) topClippedZ.set(name, Math.max(topClippedZ.get(name) ?? -Infinity, node.zIndex));
+  }
+
   const clips: RegionDef[] = [];
   const masks: RegionDef[] = [];
   const forms = new Map<string, RegionForm>();
@@ -220,6 +263,8 @@ const planDefs = ({ nodes, visibleNodes, getRenderGroupOptions, scopeId }: PlanL
     if (use.clip) {
       if (clipsCleanly(region)) {
         form.clipId = define(clips, region, "full");
+        const insets = clipInsets(region, outlineByOwnerId, topClippedZ.get(name) ?? -Infinity);
+        if (insets.size) clips.find((def) => def.id === form.clipId)!.insets = insets;
       } else {
         // Drawn right rather than wrong: a full mask, the clip's shape with what the clip-path can't draw.
         warnOnce(`paper-svg: region "${name}" subtracts or has onlyWhereCut members, which a clip-path can't draw; it is masked instead. Use maskedBy.`);

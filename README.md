@@ -125,8 +125,10 @@ shapes of the nodes that join it; a node cut by it draws only inside it. You cho
 
 Either way the node stays inside the members' outlines:
 
-- **`clippedBy`** lifts each stroked member's outline just above the highest node the region clips (hoisting).
-  It's the cheap cut, so use it by default. It can't subtract: a region with subtracting members is masked
+- **`clippedBy`** lifts the outline of a region's only member just above the highest node the region clips
+  (hoisting). With several members, or `hoist: false`, outlines stay where they are and the clip-path is fitted to
+  them instead: the clipped nodes end a little way onto the visible line, so no fill shows between the two.
+  `addToRegion(name, { inset: false })` clips to the plain shape. It's the cheap cut, so use it by default. It can't subtract: a region with subtracting members is masked
   instead, with a console warning.
 - **`maskedBy`** cuts the inner half of each member's outline out of the region, so outlines keep their own
   z-index, and allows subtracting members. Every mask is a layer of its own, which costs far more than a
@@ -138,8 +140,7 @@ cuts. `stopInheritedRegions()` and `stopInheritedCuts()` end that for a node and
 > A node cut by a region that no node joins is not drawn.
 
 Upgrading from 0.5: `cutBy` is gone. Use `clippedBy` where the region adds shapes and outlines may be lifted,
-`maskedBy` where it subtracts or an outline must keep its z-index. `addToRegion`'s `inset` option and
-`insetOutlines()` are gone too: masks always inset, clips always hoist.
+`maskedBy` where it subtracts. `insetOutlines()` is gone too: masks always inset.
 
 ### Constraints
 

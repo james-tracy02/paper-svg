@@ -107,14 +107,15 @@ export type RegionJoin = {
   outset?: number;
   /**
    * Whether the node's outline is lifted above the nodes the region clips. By default only a region of one
-   * member lifts it; in a region of several, outlines keep their z-index and the clipped nodes may paint over
-   * their inner half.
+   * member lifts it; in a region of several, outlines keep their z-index and the clip-path is fitted to them
+   * (see `inset`).
    */
   hoist?: boolean;
   /**
-   * Shrinks the node's shape in a clip-path by just under half its outline width, so the nodes the region clips stop
-   * at the outline's inner edge, as they do in a mask. Off by default: hoisting (`hoist`) covers the edge instead.
-   * Ignored with an `outset`.
+   * Whether a clip-path fits the node's shape to its outline when the nodes the region clips paint over that outline
+   * (it isn't hoisted above them), so they end a little way onto the visible line and no fill shows between. An
+   * outline drawn with or over the fill shrinks the shape to near its inner edge; one drawn below the fill, whose
+   * inner half the fill hides, grows it slightly. Default true. An `outset` replaces it.
    */
   inset?: boolean;
   /**

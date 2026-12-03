@@ -4,8 +4,9 @@
  *
  * A region is the shapes of its members, added or subtracted, each grown by its outset; opacity and colour
  * never count. A node cut by a region stays inside the region's outline, as the node's cut asks: a clip
- * (`clippedBy`) lifts each stroked member's outline above the nodes it clips (hoisting); a mask (`maskedBy`)
- * cuts the inner half of each member's outline out of the region (inset). See layerPlan.ts.
+ * (`clippedBy`) lifts a lone stroked member's outline above the nodes it clips (hoisting), and fits its shape to the
+ * outlines left in place (clipInsets); a mask (`maskedBy`) cuts the inner half of each member's outline out of the
+ * region (inset). See layerPlan.ts.
  */
 import type { Node, RegionCutMode, RegionCutRef, RegionJoin } from "../types/Node";
 
@@ -20,7 +21,7 @@ export type RegionMember = {
   onlyWhereCut?: boolean;
   /** Lifts (true) or keeps (false) the node's outline for the nodes the region clips; unset, the region decides. */
   hoist?: boolean;
-  /** Shrinks the node's shape in the region's clip-path by just under half its outline width (see RegionJoin.inset). */
+  /** False keeps the node's shape in the region's clip-path as is, unfitted to its outline (see RegionJoin.inset). */
   inset?: boolean;
 };
 
@@ -81,7 +82,7 @@ export const resolveRegions = (
     outset: join.outset || undefined,
     onlyWhereCut: join.onlyWhereCut || onlyWhereCut || undefined,
     hoist: join.hoist,
-    inset: join.inset || undefined,
+    inset: join.inset,
   }));
   // A traced outline follows the node's cuts, unless it names the regions it traces (`traceOutlineOf`).
   const tracesCuts = trace === true;

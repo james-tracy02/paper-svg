@@ -46,3 +46,9 @@ describe("linearOf", () => {
     expect(linearOf("translate(5 7) scale(2 3)")).toEqual({ a: 2, b: 0, c: 0, d: 3 });
   });
 });
+
+describe("insetPathData, negative", () => {
+  it("grows a shape by the amount on every side", () => {
+    expect(boundsOf(insetPathData(SQUARE, -1, IDENTITY))).toEqual([-1, -1, 12, 12]);
+  });
+});
