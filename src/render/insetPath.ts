@@ -1,7 +1,7 @@
 import svgpath from "svgpath";
 import type { Matrix2x2 } from "../types/Transform";
 import paper from "paper";
-import { ensureSetup, offsetPathData } from "./outsetPath";
+import { closeExactly, ensureSetup, offsetPathData } from "./outsetPath";
 
 const IDENTITY: Matrix2x2 = { a: 1, b: 0, c: 0, d: 1 };
 /** Decimals the stretch is rounded to, so a pose that only turns a node keeps hitting the cache. */
@@ -98,7 +98,7 @@ export const insetPathData = (d: string, amount: number, linear: Matrix2x2): str
       const result = offsetPathData(stretched, -amount);
       // An offset that fails or strays outside its source keeps the shape as is.
       if (result && (amount < 0 || contains(result.source, result.bounds))) {
-        out = svgpath(result.d)
+        out = svgpath(closeExactly(result.d))
           .matrix([stretch.d / det, -stretch.b / det, -stretch.c / det, stretch.a / det, 0, 0])
           .toString();
       }
