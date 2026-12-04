@@ -304,6 +304,9 @@ const SvgSprite = React.memo(SvgSpriteComponent, (prev, next) => {
   if (prev.baseTransform !== next.baseTransform) return false;
   if (prev.poseNode !== next.poseNode) return false;
   if (prev.hidden !== next.hidden) return false;
+  // Both decide the cursor.
+  if (prev.cursorOverride !== next.cursorOverride) return false;
+  if (prev.articulated !== next.articulated) return false;
   const a = prev.sprite;
   const b = next.sprite;
   if (a === b) return true; // same reference
