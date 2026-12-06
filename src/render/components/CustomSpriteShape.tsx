@@ -8,6 +8,7 @@ import { pathDefId } from "../hashKey";
 import { useHoistedDefs } from "../useHoistedDefs";
 import type { BindTransform } from "../Sprite";
 import { useShade } from "../context/ShadeContext";
+import { useImageHitPath } from "../hooks/useImageHitPath";
 
 export type CustomSpriteShapeProps = {
   ownerId: string;
@@ -123,23 +124,39 @@ const CustomSpriteShape: React.FC<CustomSpriteShapeProps> = ({
     });
   }
   const inlineGradientDefs = useHoistedDefs(gradientDefs);
+  const imageMode = customSprite.image && !mask && mode === "default";
+  const imageHitPath = useImageHitPath(
+    imageMode ? customSprite.image?.href : undefined,
+    customSprite.image?.width ?? 0,
+    customSprite.image?.height ?? 0,
+  );
 
   if (customSprite.image) {
     const { href, width, height } = customSprite.image;
     // ponytail: images get no outline and mask as their bounding rect (no per-pixel alpha)
     if (mode === "outline" || mode === "outer_outline") return null;
-    return mask || mode.includes("mask") ? (
-      <rect ref={bindTransform?.(combinedTransform)} transform={combinedTransform} width={width} height={height} fill={baseFill} />
-    ) : (
+    if (mask || mode.includes("mask")) {
+      return (
+        <rect ref={bindTransform?.(combinedTransform)} transform={combinedTransform} width={width} height={height} fill={baseFill} />
+      );
+    }
+    const image = (
       <image
-        ref={bindTransform?.(combinedTransform)}
-        transform={combinedTransform}
         href={href}
         width={width}
         height={height}
         opacity={opacity}
         preserveAspectRatio="none"
+        // Browsers hit an <image> anywhere in its box; once traced, only its drawn pixels take the pointer.
+        pointerEvents={imageHitPath === null ? undefined : "none"}
       />
+    );
+    return (
+      <g ref={bindTransform?.(combinedTransform)} transform={combinedTransform}>
+        {image}
+        {/* Painted but invisible, so it takes the pointer events the node allows (it inherits them). */}
+        {imageHitPath ? <path d={imageHitPath} fill="#000" fillOpacity={0} /> : null}
+      </g>
     );
   }
 
